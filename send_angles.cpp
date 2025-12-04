@@ -159,23 +159,23 @@ public:
     }
 };
 
-// Generate sweep pattern: oscillates between -60 and 60 degrees for rotation, -90 to 0 for elevation
+// Generate sweep pattern: oscillates for rotation (0-180) and elevation (0-90)
 void generateSweep(double t, double frequency, float& rotation, float& elevation) {
-    rotation = 90.0f * sin(2.0 * M_PI * frequency * t);  // -60 to 60
-    elevation = -45.0f - 45.0f * cos(2.0 * M_PI * frequency * t);  // -90 to 0
+    rotation = 90.0f + 60.0f * sin(2.0 * M_PI * frequency * t);  // 30 to 150 degrees
+    elevation = 30.0f + 30.0f * cos(2.0 * M_PI * frequency * t);  // 15 to 75 degrees
 }
 
 // Generate sine wave pattern
 void generateSine(double t, double frequency, float& rotation, float& elevation) {
-    rotation = 90.0f * sin(2.0 * M_PI * frequency * t);  // -60 to 60
-    elevation = -45.0f + 45.0f * sin(2.0 * M_PI * frequency * t * 0.5);  // -90 to 0, half speed
+    rotation = 90.0f + 60.0f * sin(2.0 * M_PI * frequency * t);  // 30 to 150 degrees
+    elevation = 45.0f + 30.0f * sin(2.0 * M_PI * frequency * t * 0.5);  // 15 to 75 degrees, half speed
 }
 
 // Generate step pattern: discrete steps
 void generateStep(double t, double frequency, float& rotation, float& elevation) {
     int step = (int)(t * frequency) % 5;
-    float rot_angles[] = {-60.0f, -30.0f, 0.0f, 30.0f, 60.0f};
-    float elev_angles[] = {-90.0f, -67.5f, -45.0f, -22.5f, 0.0f};  // -90 to 0
+    float rot_angles[] = {30.0f, 60.0f, 90.0f, 120.0f, 150.0f};  // 30 to 150 degrees
+    float elev_angles[] = {15.0f, 30.0f, 45.0f, 60.0f, 75.0f};   // 15 to 75 degrees
     rotation = rot_angles[step];
     elevation = elev_angles[step];
 }
@@ -195,10 +195,10 @@ void generateRandomWalk(float& rotation, float& elevation) {
     elevation += delta_elev;
     
     // Clamp to valid range
-    if (rotation > 60.0f) rotation = 60.0f;
-    if (rotation < -60.0f) rotation = -60.0f;
-    if (elevation > 0.0f) elevation = 0.0f;      // Changed from 45 to 0
-    if (elevation < -90.0f) elevation = -90.0f;  // Changed from -45 to -90
+    if (rotation > 180.0f) rotation = 180.0f;
+    if (rotation < 0.0f) rotation = 0.0f;
+    if (elevation > 90.0f) elevation = 90.0f;
+    if (elevation < 0.0f) elevation = 0.0f;
 }
 
 // Generate triangle wave pattern
@@ -206,20 +206,28 @@ void generateTriangle(double t, double frequency, float& rotation, float& elevat
     double period = 1.0 / frequency;
     double phase = fmod(t, period) / period;
     
-    // Rotation triangle wave: -60 to 60
+    // Rotation triangle wave: 30 to 150 degrees
     if (phase < 0.5) {
-        rotation = -60.0f + 240.0f * phase;
+        rotation = 30.0f + 240.0f * phase;  // 30 to 150
     } else {
-        rotation = 60.0f - 240.0f * (phase - 0.5);
+        rotation = 150.0f - 240.0f * (phase - 0.5);  // 150 to 30
     }
     
-    // Elevation triangle wave: -90 to 0 (phase shifted)
+    // Elevation triangle wave: 15 to 75 degrees (phase shifted)
     double elev_phase = fmod(phase + 0.25, 1.0);
     if (elev_phase < 0.5) {
-        elevation = -90.0f + 180.0f * elev_phase;
+        elevation = 15.0f + 120.0f * elev_phase;  // 15 to 75
     } else {
-        elevation = 0.0f - 180.0f * (elev_phase - 0.5);
+        elevation = 75.0f - 120.0f * (elev_phase - 0.5);  // 75 to 15
     }
+}
+
+// Generate continuous clockwise rotation pattern
+void generateRotate(double t, double frequency, float& rotation, float& elevation) {
+    // Continuous rotation 0 to 180, wrapping around smoothly
+    double phase = fmod(t * frequency, 1.0);
+    rotation = phase * 180.0f;  // 0 to 180 degrees continuously
+    elevation = 45.0f;  // Keep elevation constant at center
 }
 
 int main(int argc, char* argv[]) {
@@ -231,7 +239,8 @@ int main(int argc, char* argv[]) {
         std::cout << "  step      - Discrete steps" << std::endl;
         std::cout << "  triangle  - Triangle wave" << std::endl;
         std::cout << "  random    - Random walk" << std::endl;
-        std::cout << "\nRate: 2-200 Hz (default: 50 Hz)" << std::endl;
+        std::cout << "  rotate    - Continuous CW rotation (no jitter)" << std::endl;
+        std::cout << "\nRate: 2-5000 Hz (default: 50 Hz)" << std::endl;
         std::cout << "\nExamples:" << std::endl;
         std::cout << "  " << argv[0] << " COM3" << std::endl;
         std::cout << "  " << argv[0] << " COM3 sine 100" << std::endl;
@@ -245,7 +254,7 @@ int main(int argc, char* argv[]) {
 
     // Validate rate
     if (rateHz < 2) rateHz = 2;
-    if (rateHz > 200) rateHz = 200;
+    if (rateHz > 5000) rateHz = 5000;
 
     std::cout << "Pattern: " << pattern << ", Rate: " << rateHz << " Hz" << std::endl;
 
@@ -261,9 +270,9 @@ int main(int argc, char* argv[]) {
     int frameCount = 0;
     int ackCount = 0;
     int errorCount = 0;
-    float currentRotation = 0.0f;
-    float currentElevation = -45.0f;  // Start at center of elevation range
-    double sweepFrequency = 0.5; // Sweep frequency for patterns (0.5 Hz = 2 second period)
+    float currentRotation = 90.0f;   // Start at center of rotation range
+    float currentElevation = 45.0f;  // Start at center of elevation range
+    double sweepFrequency = 0.5; // Sweep frequency - with velocity limiting, can be faster
 
     std::cout << "Sending angles (Ctrl+C to stop)..." << std::endl;
     std::cout << "Waiting for ESP32 responses..." << std::endl;
@@ -287,6 +296,8 @@ int main(int argc, char* argv[]) {
             rotation = currentRotation;
             elevation = currentElevation;
             generateRandomWalk(rotation, elevation);
+        } else if (pattern == "rotate") {
+            generateRotate(elapsed, sweepFrequency, rotation, elevation);
         } else { // default sweep
             generateSweep(elapsed, sweepFrequency, rotation, elevation);
         }
@@ -298,48 +309,58 @@ int main(int argc, char* argv[]) {
         if (serial.sendAngles(rotation, elevation)) {
             frameCount++;
             
-            // Read response from ESP32
-            std::string response = serial.readResponse(50);
-            
-            if (!response.empty()) {
-                // Remove newline for display
-                if (response.back() == '\n') {
-                    response.pop_back();
-                }
+            // Only read responses at lower rates to avoid jitter
+            // At high rates, responses slow down the loop
+            if (rateHz <= 100) {
+                // Read response from ESP32
+                std::string response = serial.readResponse(50);
                 
-                // Parse response
-                if (response.find("ACK:") != std::string::npos) {
-                    ackCount++;
-                    
-                    // Extract actual angles from response (format: "ACK: rotation=XX.XX elevation=YY.YY")
-                    size_t rotPos = response.find("rotation=");
-                    size_t elevPos = response.find("elevation=");
-                    
-                    if (rotPos != std::string::npos && elevPos != std::string::npos) {
-                        float espRotation = atof(response.c_str() + rotPos + 9);
-                        float espElevation = atof(response.c_str() + elevPos + 10);
-                        
-                        // Print status every 10 frames
-                        if (frameCount % 10 == 0) {
-                            std::cout << "[Frame " << frameCount << "] Sent: R=" << rotation 
-                                     << "° E=" << elevation << "° → ESP32: R=" << espRotation 
-                                     << "° E=" << espElevation << "° (ACK)" << std::endl;
-                        }
+                if (!response.empty()) {
+                    // Remove newline for display
+                    if (response.back() == '\n') {
+                        response.pop_back();
                     }
-                } else if (response.find("ERROR:") != std::string::npos) {
-                    errorCount++;
-                    std::cerr << "[Frame " << frameCount << "] ERROR from ESP32: " 
-                             << response << std::endl;
+                    
+                    // Parse response
+                    if (response.find("ACK:") != std::string::npos) {
+                        ackCount++;
+                        
+                        // Extract actual angles from response (format: "ACK: rotation=XX.XX elevation=YY.YY")
+                        size_t rotPos = response.find("rotation=");
+                        size_t elevPos = response.find("elevation=");
+                        
+                        if (rotPos != std::string::npos && elevPos != std::string::npos) {
+                            float espRotation = atof(response.c_str() + rotPos + 9);
+                            float espElevation = atof(response.c_str() + elevPos + 10);
+                            
+                            // Print status every 10 frames
+                            if (frameCount % 10 == 0) {
+                                std::cout << "[Frame " << frameCount << "] Sent: R=" << rotation 
+                                         << "° E=" << elevation << "° → ESP32: R=" << espRotation 
+                                         << "° E=" << espElevation << "° (ACK)" << std::endl;
+                            }
+                        }
+                    } else if (response.find("ERROR:") != std::string::npos) {
+                        errorCount++;
+                        std::cerr << "[Frame " << frameCount << "] ERROR from ESP32: " 
+                                 << response << std::endl;
+                    } else {
+                        // Unknown response
+                        std::cout << "[Frame " << frameCount << "] ESP32 response: " 
+                                 << response << std::endl;
+                    }
                 } else {
-                    // Unknown response
-                    std::cout << "[Frame " << frameCount << "] ESP32 response: " 
-                             << response << std::endl;
+                    // No response (might be due to high data rate)
+                    if (frameCount % 50 == 0) {
+                        std::cout << "[Frame " << frameCount << "] Sent: R=" << rotation 
+                                 << "° E=" << elevation << "° (no response)" << std::endl;
+                    }
                 }
             } else {
-                // No response (might be due to high data rate)
-                if (frameCount % 50 == 0) {
+                // High speed mode - just print stats periodically
+                if (frameCount % 100 == 0) {
                     std::cout << "[Frame " << frameCount << "] Sent: R=" << rotation 
-                             << "° E=" << elevation << "° (no response)" << std::endl;
+                             << "° E=" << elevation << "° (high-speed mode)" << std::endl;
                 }
             }
             
